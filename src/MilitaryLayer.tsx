@@ -5,19 +5,42 @@ import osmtogeojson from "osmtogeojson";
 
 type MilitaryType =
   | "barracks"
-  | "naval_base";
+  | "naval_base"
+  | "airfield"
+  | "training_area"
+  | "range"
+  | "office"
+  | "danger_area"
+  | "shelter"
+  | "bunker";
 
 type GeoJSONData = GeoJSON.FeatureCollection;
 
 const MILITARY_TYPES: MilitaryType[] = [
   "barracks",
   "naval_base",
+  "airfield",
+  "training_area",
+  "range",
+  "office",
+  "danger_area",
+  "shelter",
+  "bunker",
 ];
+
 
 const MILITARY_LABELS: Record<MilitaryType, string> = {
   barracks: "Koszary",
   naval_base: "Baza morska",
+  airfield: "Lotnisko wojskowe",
+  training_area: "Poligon",
+  range: "Strzelnica",
+  office: "Biuro",
+  danger_area: "Strefa niebezpieczna",
+  shelter: "Schron",
+  bunker: "Bunkier",
 };
+
 
 export default function MilitaryOSMLayer() {
   const [militaryType, setMilitaryType] =
