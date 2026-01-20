@@ -52,31 +52,24 @@ export default function MilitaryOSMLayer() {
   const layerRef = useRef<L.GeoJSON | null>(null);
   const map = useMap();
 
-  const fetchData = async (type: MilitaryType) => {
+  const fetchData = async (type) => {
     setLoading(true);
     setData(null);
 
-    const query = `
-      [out:json][timeout:60];
-      area["ISO3166-1"="PL"]->.a;
-      (
-        way["military"="${type}"](area.a);
-        relation["military"="${type}"](area.a);
-      );
-      out geom;
-    `;
-
-    const requestUrl =
-      "https://overpass.kumi.systems/api/interpreter?data=" +
-      encodeURIComponent(query);
+    const url = `/data/${type}.json`;
 
     try {
-      const res = await axios.get(requestUrl);
-      const geojson = osmtogeojson(res.data);
-      setData(geojson);
-    } catch (e) {
-      console.error("Błąd Overpass:", e);
-      setData(null);
+      const result = await fetch(url);
+      
+      if (!result.ok) {
+        console.error("Nie znaleziono pliku.", url);
+        return;
+      }
+
+      const geojson = await result.json();
+      setData(geojson)
+    } catch (error) {
+      console.error("Błąd podczas pobierania danych:", error)
     } finally {
       setLoading(false);
     }
