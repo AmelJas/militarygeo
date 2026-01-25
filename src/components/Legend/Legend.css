@@ -1,0 +1,24 @@
+.legend {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  z-index: 9999;
+
+  background: rgba(255,255,255,0.92);
+  color: #111;
+
+  padding: 10px 12px;
+  border-radius: 10px;
+  min-width: 230px;
+
+  border: 1px solid rgba(0,0,0,0.15);
+  box-shadow: 0 6px 18px rgba(0,0,0,0.15);
+
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.legend__title {
+  font-weight: 700;
+  margin-bottom: 6px;
+}

@@ -1,7 +1,11 @@
 import { useEffect, useState, useRef } from "react";
 import { GeoJSON, useMap } from "react-leaflet";
-import axios from "axios";
-import osmtogeojson from "osmtogeojson";
+import LoadingOverlay from "./components/LoadingOverlay/LoadingOverlay";
+import LayerToolbar from "./components/LayerToolbar/LayerToolbar";
+import Legend from "./components/Legend/Legend";
+import { LayerStyleControls } from "./components/LayerStyleControls/LayerStyleControls";
+import L from "leaflet";
+
 
 type MilitaryType =
   | "barracks"
@@ -49,125 +53,204 @@ export default function MilitaryOSMLayer() {
   const [data, setData] = useState<GeoJSONData | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
+  const [color, setColor] = useState("#ff0000");
+  const [weight, setWeight] = useState(6);
+  const [opacity, setOpacity] = useState(1);
+
+  const [showAll, setShowAll] = useState(false);
+  const [allData, setAllData] =
+    useState<Partial<Record<MilitaryType, GeoJSONData>>>({});
+
   const layerRef = useRef<L.GeoJSON | null>(null);
   const map = useMap();
+
 
   const fetchData = async (type: MilitaryType) => {
     setLoading(true);
     setData(null);
 
-    const query = `
-      [out:json][timeout:60];
-      area["ISO3166-1"="PL"]->.a;
-      (
-        way["military"="${type}"](area.a);
-        relation["military"="${type}"](area.a);
-      );
-      out geom;
-    `;
 
-    const requestUrl =
-      "https://overpass.kumi.systems/api/interpreter?data=" +
-      encodeURIComponent(query);
+    const url = `/data/${type}.json`;
 
     try {
-      const res = await axios.get(requestUrl);
-      const geojson = osmtogeojson(res.data);
-      setData(geojson);
+      const result = await fetch(url);
+      
+      if (!result.ok) {
+        console.error("Nie znaleziono pliku.", url);
+        return;
+      }
+
+      const geojson = await result.json();
+      setData(geojson)
+    } catch (error) {
+      console.error("Błąd podczas pobierania danych:", error)
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchAllData = async () => {
+    setLoading(true);
+    setData(null);
+
+    try {
+      const entries = await Promise.all(
+        MILITARY_TYPES.map(async (t) => {
+          const url = `/data/${t}.json`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(`Nie znaleziono pliku: ${url}`);
+          const gj = (await res.json()) as GeoJSONData;
+          return [t, gj] as const;
+        })
+      );
+
+      const merged: Partial<Record<MilitaryType, GeoJSONData>> = {};
+      for (const [t, gj] of entries) merged[t] = gj;
+      setAllData(merged);
     } catch (e) {
-      console.error("Błąd Overpass:", e);
-      setData(null);
+      console.error("Błąd podczas pobierania wszystkich warstw:", e);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (showAll) return;
     fetchData(militaryType);
-  }, [militaryType]);
+  }, [militaryType, showAll]);
 
   useEffect(() => {
-    if (!data || !layerRef.current) return;
-    const bounds = layerRef.current.getBounds();
+  if (showAll) return;
+  if (!data || !layerRef.current) return;
+
+  const bounds = layerRef.current.getBounds();
+  if (bounds.isValid()) {
+    map.fitBounds(bounds, { animate: true });
+  }
+  }, [data, map, showAll]);
+
+  useEffect(() => {
+    if (!showAll) return;
+    if (Object.keys(allData).length === 0) return;
+
+    const group = L.featureGroup(
+      MILITARY_TYPES
+        .map((t) => allData[t])
+        .filter(Boolean)
+        .map((d) => L.geoJSON(d as GeoJSONData))
+    );
+
+    const bounds = group.getBounds();
     if (bounds.isValid()) {
       map.fitBounds(bounds, { animate: true });
     }
-  }, [data, map]);
+  }, [showAll, allData, map]);
+
+  const count = showAll
+    ? MILITARY_TYPES.reduce((sum, t) => sum + (allData[t]?.features?.length ?? 0), 0)
+    : (data?.features?.length ?? 0);
+
+  const label = showAll ? "Wszystkie" : MILITARY_LABELS[militaryType];
+
 
   return (
     <>
       {loading && (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            width: "100vw",
-            height: "100vh",
-            background: "rgba(0,0,0,0.5)",
-            zIndex: 99999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: "white",
-            fontSize: "24px",
-            fontWeight: "bold",
-          }}
-        >
-          Ładowanie: {MILITARY_LABELS[militaryType]}
-        </div>
+        <LoadingOverlay text={`Ładowanie: ${MILITARY_LABELS[militaryType]}`} />
       )}
 
-      <div
-        style={{
-          position: "absolute",
-          top: "20px",
-          left: "20px",
-          zIndex: 9999,
-          background: "rgba(255,255,255,0.9)",
-          padding: "10px",
-          borderRadius: "8px",
+      <LayerToolbar
+        title="Typ obiektu wojskowego:"
+        types={MILITARY_TYPES}
+        labels={MILITARY_LABELS}
+        selected={militaryType}
+        onSelect={(t) => {
+          setShowAll(false);
+          setMilitaryType(t);
         }}
-      >
-        <div style={{ fontWeight: "bold", marginBottom: "6px" }}>
-          Typ obiektu wojskowego:
-        </div>
-
-        {MILITARY_TYPES.map((type) => (
+        extraButton={
           <button
-            key={type}
-            onClick={() => setMilitaryType(type)}
-            style={{
-              margin: "4px",
-              padding: "6px 10px",
-              borderRadius: "6px",
-              border: "1px solid #555",
-              background:
-                type === militaryType ? "#c62828" : "#eee",
-              color:
-                type === militaryType ? "#fff" : "#000",
-              cursor: "pointer",
+            type="button"
+            className={
+              showAll
+                ? "layerToolbar__btn layerToolbar__btn--active"
+                : "layerToolbar__btn"
+            }
+            onClick={() => {
+              setShowAll(true);
+              if (Object.keys(allData).length === 0) fetchAllData();
             }}
           >
-            {MILITARY_LABELS[type]}
+            Pokaż wszystkie
           </button>
-        ))}
-      </div>
+        }
+      />
 
-      {data && (
-        <GeoJSON
-          key={militaryType}
-          data={data}
-          ref={layerRef}
-          style={() => ({
-            color: "#ff0000",
-            weight: 6,
-            opacity: 1,
-            fillColor: "#ff0000",
-            fillOpacity: 0.45,
-          })}
-        />
-      )}
+      <Legend typeLabel={label} count={count} />
+
+      <LayerStyleControls
+        color={color}
+        weight={weight}
+        opacity={opacity}
+        onColorChange={setColor}
+        onWeightChange={setWeight}
+        onOpacityChange={setOpacity}
+      />
+
+        {!showAll && data && (
+          <GeoJSON
+            key={militaryType}
+            data={data}
+            ref={layerRef}
+            pointToLayer={(_feature, latlng) =>
+              L.circleMarker(latlng, {
+                radius: 6,
+                color,
+                weight,
+                opacity,
+                fillColor: color,
+                fillOpacity: Math.min(1, opacity),
+              })
+            }
+            style={() => ({
+              color,
+              weight,
+              opacity,
+              fillColor: color,
+              fillOpacity: 0.45,
+            })}
+          />
+        )}
+
+          {showAll &&
+            MILITARY_TYPES.map((t) => {
+              const d = allData[t];
+              if (!d) return null;
+
+              return (
+                <GeoJSON
+                  key={`all-${t}`}
+                  data={d}
+                  pointToLayer={(_feature, latlng) =>
+                    L.circleMarker(latlng, {
+                      radius: 6,
+                      color,
+                      weight,
+                      opacity,
+                      fillColor: color,
+                      fillOpacity: Math.min(1, opacity),
+                    })
+                  }
+                  style={() => ({
+                    color,
+                    weight,
+                    opacity,
+                    fillColor: color,
+                    fillOpacity: 0.45,
+                  })}
+                />
+              );
+            })}
     </>
   );
 }
